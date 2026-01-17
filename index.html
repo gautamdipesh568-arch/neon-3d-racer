@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon 3D Tunnel - Pro Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
+        #ui { position: absolute; top: 20px; width: 100%; text-align: center; color: #0ff; pointer-events: none; z-index: 5; }
+        .score { font-size: 32px; text-shadow: 0 0 10px #0ff; }
+        #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.85); z-index: 10; color: white; flex-direction: column; text-align: center; padding: 20px; }
+        button { padding: 15px 40px; font-size: 22px; background: #0ff; border: none; cursor: pointer; border-radius: 50px; font-weight: bold; margin-top: 20px; box-shadow: 0 0 20px #0ff; transition: 0.3s; }
+        button:hover { transform: scale(1.1); background: #fff; }
+    </style>
+</head>
+<body>
+    <div id="ui"><div class="score">SCORE: <span id="scoreVal">0</span></div></div>
+    
+    <div id="overlay">
+        <h1 id="title" style="color:#0ff; font-size: 50px; margin-bottom: 0;">NEON RACER 3D</h1>
+        <p id="msg" style="font-size: 18px; color: #aaa;">Avoid the RED Cubes!</p>
+        <p style="font-size: 14px;">PC: Mouse to Move | Mobile: Drag to Fly</p>
+        <button onclick="start()">START GAME</button>
+    </div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+<script type="module">
+    import * as THREE from 'three';
+
+    let scene, camera, renderer, score = 0, speed = 0.6;
+    let particles = [], obstacles = [], isPlaying = false;
+    let targetX = 0, targetY = 0;
+
+    function init() {
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // 1. Create the Tunnel Grid
+        const geometry = new THREE.CylinderGeometry(6, 6, 300, 32, 1, true);
+        const material = new THREE.MeshBasicMaterial({ color: 0x001122, wireframe: true, side: THREE.BackSide });
+        const tunnel = new THREE.Mesh(geometry, material);
+        tunnel.rotation.x = Math.PI / 2;
+        scene.add(tunnel);
+
+        // 2. Add Ambient Glowing Rings
+        for(let i=0; i<15; i++) {
+            const ring = new THREE.Mesh(
+                new THREE.TorusGeometry(5.8, 0.05, 16, 100),
+                new THREE.MeshBasicMaterial({ color: 0x00ffff })
+            );
+            ring.position.z = -i * 20;
+            scene.add(ring);
+            particles.push(ring);
+        }
+
+        camera.position.z = 5;
+    }
+
+    // Input Detection
+    const handleMove = (x, y) => {
+        targetX = (x / window.innerWidth - 0.5) * 8;
+        targetY = -(y / window.innerHeight - 0.5) * 8;
+    };
+    window.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+    window.addEventListener('touchmove', (e) => handleMove(e.touches[0].clientX, e.touches[0].clientY));
+
+    function spawnObstacle() {
+        if(!isPlaying) return;
+        const geo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+        const mat = new THREE.MeshBasicMaterial({ color: 0xff0055 });
+        const cube = new THREE.Mesh(geo, mat);
+        
+        // Random position inside the tunnel
+        cube.position.x = (Math.random() - 0.5) * 8;
+        cube.position.y = (Math.random() - 0.5) * 8;
+        cube.position.z = -200;
+        
+        scene.add(cube);
+        obstacles.push(cube);
+        
+        // Spawn next obstacle faster as score increases
+        setTimeout(spawnObstacle, Math.max(300, 1000 - score/5));
+    }
+
+    function animate() {
+        if (!isPlaying) return;
+        requestAnimationFrame(animate);
+
+        // Smoothly move camera toward mouse/touch
+        camera.position.x += (targetX - camera.position.x) * 0.08;
+        camera.position.y += (targetY - camera.position.y) * 0.08;
+
+        // Move background rings
+        particles.forEach(p => {
+            p.position.z += speed;
+            if (p.position.z > 5) p.position.z = -295;
+        });
+
+        // Handle Obstacles & Collisions
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            let obs = obstacles[i];
+            obs.position.z += speed;
+            obs.rotation.x += 0.02;
+            obs.rotation.y += 0.02;
+
+            // Simple Collision Detection (Distance Check)
+            let dist = camera.position.distanceTo(obs.position);
+            if (dist < 1.8) {
+                gameOver();
+            }
+
+            // Remove old obstacles
+            if (obs.position.z > 10) {
+                scene.remove(obs);
+                obstacles.splice(i, 1);
+            }
+        }
+
+        score += 1;
+        document.getElementById('scoreVal').innerText = Math.floor(score/10);
+        speed += 0.0002;
+
+        renderer.render(scene, camera);
+    }
+
+    function gameOver() {
+        isPlaying = false;
+        document.getElementById('overlay').style.display = 'flex';
+        document.getElementById('title').innerText = "GAME OVER";
+        document.getElementById('title').style.color = "#ff0055";
+        document.getElementById('msg').innerText = "Final Score: " + Math.floor(score/10);
+        
+        // Clear obstacles for next game
+        obstacles.forEach(o => scene.remove(o));
+        obstacles = [];
+        speed = 0.6;
+    }
+
+    window.start = () => {
+        score = 0;
+        document.getElementById('overlay').style.display = 'none';
+        isPlaying = true;
+        spawnObstacle();
+        animate();
+    };
+
+    init();
+</script>
+</body>
+</html>
